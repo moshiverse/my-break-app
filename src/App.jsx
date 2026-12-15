@@ -1,35 +1,61 @@
-import { useState, useEffect } from "react";
-import { createClient } from "@supabase/supabase-js";
+import { useState, useEffect, useMemo } from "react";
+import { supabase, cleanCell, normalizeSlot } from "./lib/supabase";
+import {
+  generateIntervalSlots,
+  normalizeTimeLabel,
+  sortSlotsChronologically,
+} from "./utils/timeUtils";
+import e1cxLogo from "./assets/image/E1CX.png";
+import LoginScreen from "./components/LoginScreen";
+import ModeratorPanel from "./components/ModeratorPanel";
+import BreakGrid from "./components/BreakGrid";
+import StatsStrip from "./components/StatsStrip";
+import "./index.css";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const supabase =
-  supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+const GROUPS = ["1st Break", "Lunch", "2nd Break"];
+const THEME_STORAGE_KEY = "e1cx-theme-mode";
 
-function cleanCell(val) {
-  return (val || "")
-    .replace(/^\uFEFF/, "")
-    .replace(/\u00A0/g, " ")
-    .replace(/^"+|"+$/g, "")
-    .trim();
-}
-
-function normalizeSlot(row) {
-  return {
-    id: row.id,
-    group: row.group,
-    mins: Number(row.mins) || 10,
-    time: row.time,
-    name: row.name || "",
-    status: row.status || "OPEN",
-    startTime: row.start_time ? Number(row.start_time) : null,
-  };
+function resolveTheme(mode) {
+  if (mode === "light" || mode === "dark") return mode;
+  if (typeof window !== "undefined" && window.matchMedia) {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  }
+  return "light";
 }
 
 export default function App() {
+  const [themeMode, setThemeMode] = useState(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) || "system";
+    } catch {
+      return "system";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    } catch {
+      // ignore storage errors
+    }
+
+    const applyTheme = () => {
+      document.documentElement.setAttribute("data-theme", resolveTheme(themeMode));
+    };
+
+    applyTheme();
+
+    if (themeMode !== "system" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", applyTheme);
+    return () => mq.removeEventListener("change", applyTheme);
+  }, [themeMode]);
+
   const [roster, setRoster] = useState([]);
   const [rosterSource, setRosterSource] = useState(
-    supabase ? "Loading roster from Supabase..." : "Missing Supabase env keys"
+    supabase ? "Loading roster..." : "Missing Supabase env keys"
   );
   const [loginInput, setLoginInput] = useState("");
   const [currentUser, setCurrentUser] = useState(null);
@@ -38,14 +64,17 @@ export default function App() {
 
   const [slots, setSlots] = useState([]);
   const [syncStatus, setSyncStatus] = useState(
-    supabase ? "Connecting to Supabase..." : "Missing VITE_SUPABASE_URL or KEY"
+    supabase ? "Connecting..." : "Offline"
   );
+  const [bannerError, setBannerError] = useState("");
   const [modMode, setModMode] = useState(false);
   const [now, setNow] = useState(Date.now());
 
   const [group, setGroup] = useState("1st Break");
-  const [time, setTime] = useState("2:00");
+  const [startTime, setStartTime] = useState("1:20");
   const [mins, setMins] = useState(10);
+  const [slotCount, setSlotCount] = useState(1);
+  const [intervalMins, setIntervalMins] = useState(10);
 
   async function fetchSupabaseRoster() {
     if (!supabase) return [];
@@ -54,8 +83,7 @@ export default function App() {
       .select("employee_id, name, gmail, role");
 
     if (error) {
-      console.error("Error loading employees:", error);
-      setRosterSource(`Supabase roster error: ${error.message}`);
+      setRosterSource(`Roster error: ${error.message}`);
       return null;
     }
 
@@ -67,22 +95,21 @@ export default function App() {
     }));
 
     setRoster(mapped);
-    setRosterSource(`Supabase (${mapped.length} employees loaded)`);
+    setRosterSource(`${mapped.length} team members synced`);
     return mapped;
   }
 
-  // Load employee roster from Supabase on initial load
   useEffect(() => {
     fetchSupabaseRoster();
   }, []);
 
-  // Fetch initial break_slots and subscribe to real-time updates
   useEffect(() => {
     if (!supabase) return;
-
     let active = true;
 
     async function loadSlots() {
+      setSyncStatus("Syncing...");
+      setBannerError("");
       const { data, error } = await supabase
         .from("break_slots")
         .select("*")
@@ -90,10 +117,11 @@ export default function App() {
 
       if (!active) return;
       if (error) {
-        console.error("Error loading slots:", error);
-        setSyncStatus("Database read error");
+        setSyncStatus("Sync error");
+        setBannerError(error.message);
         return;
       }
+
       setSlots((data || []).map(normalizeSlot));
       setSyncStatus("Live");
     }
@@ -126,8 +154,7 @@ export default function App() {
         }
       )
       .subscribe((status) => {
-        if (!active) return;
-        if (status === "SUBSCRIBED") setSyncStatus("Live");
+        if (active && status === "SUBSCRIBED") setSyncStatus("Live");
       });
 
     return () => {
@@ -136,11 +163,18 @@ export default function App() {
     };
   }, []);
 
-  // Tick every second for active timers
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  const groupedSlots = useMemo(() => {
+    const map = {};
+    for (const g of GROUPS) {
+      map[g] = slots.filter((s) => s.group === g).sort(sortSlotsChronologically);
+    }
+    return map;
+  }, [slots]);
 
   async function handleLogin(e) {
     e.preventDefault();
@@ -152,7 +186,6 @@ export default function App() {
 
     const freshRoster = await fetchSupabaseRoster();
     const listToSearch = freshRoster !== null ? freshRoster : roster;
-
     const found = listToSearch.find(
       (emp) =>
         emp.employeeId.toLowerCase() === query ||
@@ -162,7 +195,7 @@ export default function App() {
     setIsLoggingIn(false);
 
     if (!found) {
-      setLoginError(`"${query}" was not found in Supabase employees.`);
+      setLoginError(`"${query}" was not found in the employee roster.`);
       return;
     }
 
@@ -177,6 +210,7 @@ export default function App() {
   }
 
   async function patchSlot(slotId, patchFields) {
+    setBannerError("");
     setSlots((prev) =>
       prev.map((s) =>
         s.id === slotId
@@ -198,18 +232,33 @@ export default function App() {
       .update(patchFields)
       .eq("id", slotId);
 
-    if (error) console.error("Failed to update slot:", error);
+    if (error) setBannerError(error.message);
   }
 
   function claimSlot(slotId) {
+    const target = slots.find((s) => s.id === slotId);
+    if (!target) return;
+
+    const alreadyInGroup = slots.some(
+      (s) =>
+        s.group === target.group &&
+        s.name === currentUser.name &&
+        s.status !== "OPEN"
+    );
+
+    if (alreadyInGroup) {
+      setBannerError(`You already claimed a slot in ${target.group}.`);
+      return;
+    }
+
     patchSlot(slotId, { name: currentUser.name, status: "CLAIMED" });
   }
 
-  function punchOut(slotId) {
+  function punchIn(slotId) {
     patchSlot(slotId, { status: "ACTIVE", start_time: Date.now() });
   }
 
-  function punchIn(slotId) {
+  function punchOut(slotId) {
     patchSlot(slotId, { status: "DONE", start_time: null });
   }
 
@@ -218,198 +267,219 @@ export default function App() {
   }
 
   async function removeSlot(slotId) {
+    setBannerError("");
     setSlots((prev) => prev.filter((s) => s.id !== slotId));
     if (!supabase) return;
     const { error } = await supabase.from("break_slots").delete().eq("id", slotId);
-    if (error) console.error("Failed to delete slot:", error);
+    if (error) setBannerError(error.message);
   }
 
   function updateTime(slotId, newTime) {
-    patchSlot(slotId, { time: newTime });
+    patchSlot(slotId, { time: normalizeTimeLabel(newTime) });
   }
 
-  async function addSlot(e) {
+  async function addSlots(e) {
     e.preventDefault();
-    if (!time.trim()) return;
+    if (!startTime.trim()) return;
+    setBannerError("");
 
-    const newRow = {
+    const batch = generateIntervalSlots({
       group,
-      mins: Number(mins) || 10,
-      time: time.trim(),
-      name: "",
-      status: "OPEN",
-      start_time: null,
-    };
-
-    setTime("");
+      startTime,
+      mins,
+      count: slotCount,
+      intervalMins,
+    });
 
     if (!supabase) {
-      setSlots((prev) => [...prev, { ...newRow, id: Date.now(), startTime: null }]);
+      setSlots((prev) => [
+        ...prev,
+        ...batch.map((row, idx) => normalizeSlot({ ...row, id: Date.now() + idx })),
+      ]);
       return;
     }
 
     const { data, error } = await supabase
       .from("break_slots")
-      .insert(newRow)
-      .select()
-      .single();
+      .insert(batch)
+      .select();
 
     if (error) {
-      console.error("Failed to add slot:", error);
+      setBannerError(error.message);
       return;
     }
 
-    if (data) {
-      const created = normalizeSlot(data);
-      setSlots((prev) =>
-        prev.some((s) => s.id === created.id) ? prev : [...prev, created]
-      );
+    if (data && data.length > 0) {
+      const createdList = data.map(normalizeSlot);
+      setSlots((prev) => {
+        const existingIds = new Set(prev.map((s) => s.id));
+        return [...prev, ...createdList.filter((item) => !existingIds.has(item.id))];
+      });
     }
   }
 
-  function formatCountdown(slot) {
-    if (slot.status !== "ACTIVE" || !slot.startTime) return "";
-    const leftMs = slot.mins * 60 * 1000 - (now - slot.startTime);
-    const over = leftMs < 0;
-    const totalSec = Math.floor(Math.abs(leftMs) / 1000);
-    const m = String(Math.floor(totalSec / 60)).padStart(2, "0");
-    const s = String(totalSec % 60).padStart(2, "0");
-    return `${over ? "-" : ""}${m}:${s}`;
+  async function resetAllSlots() {
+    setBannerError("");
+    setSlots((prev) =>
+      prev.map((s) => ({ ...s, name: "", status: "OPEN", startTime: null }))
+    );
+
+    if (!supabase) return;
+    const { error } = await supabase
+      .from("break_slots")
+      .update({ name: "", status: "OPEN", start_time: null })
+      .not("id", "is", null);
+
+    if (error) setBannerError(error.message);
+  }
+
+  async function wipeOutAllSlots() {
+    setBannerError("");
+    setSlots([]);
+
+    if (!supabase) return;
+    const { error } = await supabase
+      .from("break_slots")
+      .delete()
+      .not("id", "is", null);
+
+    if (error) setBannerError(error.message);
   }
 
   if (!currentUser) {
     return (
-      <div style={{ maxWidth: 420, margin: "80px auto", fontFamily: "sans-serif", padding: 24, border: "1px solid #ddd", borderRadius: 8 }}>
-        <h2 style={{ marginTop: 0 }}>Shift Break Login</h2>
-        <p style={{ color: "#555", fontSize: 14 }}>Enter your Employee ID to access the break board.</p>
-        <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <input
-            type="text"
-            placeholder="e.g. 26100518"
-            value={loginInput}
-            onChange={(e) => setLoginInput(e.target.value)}
-            style={{ padding: 10, fontSize: 14 }}
-          />
-          {loginError && <span style={{ color: "red", fontSize: 13 }}>{loginError}</span>}
-          <button type="submit" disabled={isLoggingIn} style={{ padding: 10, fontWeight: "bold", cursor: "pointer" }}>
-            {isLoggingIn ? "Checking..." : "Enter Board"}
-          </button>
-        </form>
-        <div style={{ marginTop: 14, fontSize: 12, color: "#666" }}>
-          Roster status: <strong>{rosterSource}</strong>
-          <br />
-          Realtime sync: <strong>{syncStatus}</strong>
-        </div>
-      </div>
+      <LoginScreen
+        loginInput={loginInput}
+        setLoginInput={setLoginInput}
+        onLogin={handleLogin}
+        isLoggingIn={isLoggingIn}
+        loginError={loginError}
+        rosterSource={rosterSource}
+        syncStatus={syncStatus}
+        themeMode={themeMode}
+        onChangeTheme={setThemeMode}
+      />
     );
   }
 
   const isAdmin = currentUser.role === "admin";
-  const groups = ["1st Break", "Lunch", "2nd Break"];
+  const activeCount = slots.filter((s) => s.status === "ACTIVE").length;
 
   return (
-    <div style={{ maxWidth: 920, margin: "24px auto", fontFamily: "sans-serif", padding: "0 16px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", borderBottom: "1px solid #ddd", paddingBottom: 12 }}>
-        <div>
-          <h2 style={{ margin: 0 }}>Break & Lunch Timer</h2>
-          <small style={{ color: "#555" }}>
-            Logged in as <strong>{currentUser.name}</strong> ({currentUser.employeeId}) — Role: <strong>{currentUser.role.toUpperCase()}</strong> — Sync: <strong>{syncStatus}</strong>
-          </small>
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="header-brand-block">
+          <img
+            src={e1cxLogo}
+            alt="Empire One CX"
+            className="header-logo-img"
+          />
+          <div className="header-v-rule" />
+          <div className="header-titles">
+            <div className="header-title-line">
+              <h1>Break &amp; Lunch Tracker</h1>
+              <span className="e1-pill">Empire One CX</span>
+              <span className="sync-chip">
+                <i className="sync-dot" />
+                {syncStatus}
+              </span>
+            </div>
+            <div className="header-subline">
+              <span className="user-chip">
+                <span className="avatar">
+                  {currentUser.name.trim()[0]?.toUpperCase()}
+                </span>
+                {currentUser.name}
+              </span>
+              <span>•</span>
+              <span className="mono">{currentUser.employeeId}</span>
+              <span className="role-badge">{currentUser.role.toUpperCase()}</span>
+              {activeCount > 0 && (
+                <>
+                  <span>•</span>
+                  <span className="active-count">{activeCount} active</span>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="header-actions">
+          <div className="theme-switcher" role="group" aria-label="Theme mode">
+            {["system", "light", "dark"].map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setThemeMode(mode)}
+                className={`theme-btn ${themeMode === mode ? "is-selected" : ""}`}
+              >
+                {mode[0].toUpperCase() + mode.slice(1)}
+              </button>
+            ))}
+          </div>
+
           {isAdmin && (
             <button
-              onClick={() => setModMode(!modMode)}
-              style={{ padding: "6px 12px", background: modMode ? "#f59e0b" : "#1e293b", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}
+              type="button"
+              onClick={() => setModMode((prev) => !prev)}
+              className={`action-btn action-btn--sm ${
+                modMode ? "action-btn--amber" : "action-btn--grad"
+              }`}
             >
-              {modMode ? "Exit Moderator View" : "Moderator View"}
+              {modMode ? "Exit Mod" : "Moderator View"}
             </button>
           )}
-          <button onClick={handleLogout} style={{ padding: "6px 12px", cursor: "pointer" }}>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="action-btn action-btn--logout action-btn--sm"
+          >
             Logout
           </button>
         </div>
-      </div>
+      </header>
 
-      {isAdmin && modMode && (
-        <form onSubmit={addSlot} style={{ marginTop: 14, padding: 12, background: "#fef3c7", borderRadius: 6, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <strong>Add Time Slot:</strong>
-          <select value={group} onChange={(e) => setGroup(e.target.value)} style={{ padding: 4 }}>
-            {groups.map((g) => <option key={g} value={g}>{g}</option>)}
-          </select>
-          <input type="text" placeholder="Time (e.g. 4:00)" value={time} onChange={(e) => setTime(e.target.value)} style={{ width: 110, padding: 4 }} />
-          <input type="number" value={mins} onChange={(e) => setMins(e.target.value)} style={{ width: 65, padding: 4 }} />
-          <span>mins</span>
-          <button type="submit" style={{ padding: "5px 10px", cursor: "pointer" }}>+ Add Slot</button>
-        </form>
-      )}
+      <main className="app-main">
+        {bannerError && <div className="banner-alert">{bannerError}</div>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 16, marginTop: 20 }}>
-        {groups.map((g) => (
-          <div key={g} style={{ border: "1px solid #ddd", borderRadius: 8, padding: 12 }}>
-            <h3 style={{ marginTop: 0 }}>{g}</h3>
-            {slots.filter((s) => s.group === g).map((slot) => {
-              const isMySlot = slot.name === currentUser.name;
+        {isAdmin && modMode && (
+          <ModeratorPanel
+            groups={GROUPS}
+            group={group}
+            setGroup={setGroup}
+            startTime={startTime}
+            setStartTime={setStartTime}
+            mins={mins}
+            setMins={setMins}
+            slotCount={slotCount}
+            setSlotCount={setSlotCount}
+            intervalMins={intervalMins}
+            setIntervalMins={setIntervalMins}
+            onAddSlots={addSlots}
+            onResetAllSlots={resetAllSlots}
+            onWipeOutAllSlots={wipeOutAllSlots}
+            totalSlots={slots.length}
+          />
+        )}
 
-              return (
-                <div key={slot.id} style={{ borderBottom: "1px solid #eee", padding: "10px 0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    {isAdmin && modMode ? (
-                      <input
-                        type="text"
-                        value={slot.time}
-                        onChange={(e) => updateTime(slot.id, e.target.value)}
-                        style={{ width: 70, padding: 2 }}
-                      />
-                    ) : (
-                      <strong>{slot.time}</strong>
-                    )}
+        <StatsStrip slots={slots} />
 
-                    {slot.status === "DONE" && <span style={{ color: "green", fontWeight: "bold" }}>DONE</span>}
-                    {slot.status === "ACTIVE" && <span style={{ color: "#2563eb", fontWeight: "bold" }}>Timer: {formatCountdown(slot)}</span>}
-                    {slot.status === "OPEN" && <span style={{ color: "#888" }}>Open</span>}
-                    {slot.status === "CLAIMED" && <span style={{ color: "#d97706" }}>Ready</span>}
-                  </div>
-
-                  <div style={{ marginTop: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span>{slot.name || "Nobody yet"}</span>
-
-                    <div style={{ display: "flex", gap: 4 }}>
-                      {slot.status === "OPEN" && (
-                        <button onClick={() => claimSlot(slot.id)}>Pick</button>
-                      )}
-                      {slot.status === "CLAIMED" && (isMySlot || isAdmin) && (
-                        <button onClick={() => punchOut(slot.id)}>Punch Out</button>
-                      )}
-                      {slot.status === "ACTIVE" && (isMySlot || isAdmin) && (
-                        <button onClick={() => punchIn(slot.id)}>Punch In</button>
-                      )}
-
-                      {isAdmin && modMode && (
-                        <>
-                          {slot.status !== "OPEN" && (
-                            <button onClick={() => resetSlot(slot.id)} title="Remove employee from slot">
-                              Clear
-                            </button>
-                          )}
-                          <button
-                            onClick={() => removeSlot(slot.id)}
-                            style={{ background: "#ef4444", color: "#fff", border: "none", borderRadius: 3, padding: "2px 6px", cursor: "pointer" }}
-                            title="Delete this time slot completely"
-                          >
-                            Delete
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+        <BreakGrid
+          groups={GROUPS}
+          groupedSlots={groupedSlots}
+          currentUser={currentUser}
+          isAdmin={isAdmin}
+          modMode={modMode}
+          now={now}
+          onClaim={claimSlot}
+          onPunchIn={punchIn}
+          onPunchOut={punchOut}
+          onResetSlot={resetSlot}
+          onRemoveSlot={removeSlot}
+          onUpdateTime={updateTime}
+        />
+      </main>
     </div>
   );
 }
