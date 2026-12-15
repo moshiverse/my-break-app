@@ -199,7 +199,7 @@ export default function BreakGrid({
                             </button>
                           )}
 
-                          {slot.status === "CLAIMED" && (isMine || isAdmin) && (
+                          {slot.status === "CLAIMED" && isMine && (
                             <button
                               type="button"
                               onClick={() => onPunchIn(slot.id)}
@@ -210,7 +210,7 @@ export default function BreakGrid({
                             </button>
                           )}
 
-                          {slot.status === "ACTIVE" && (isMine || isAdmin) && (
+                          {slot.status === "ACTIVE" && isMine && (
                             <button
                               type="button"
                               onClick={() => onPunchOut(slot.id)}

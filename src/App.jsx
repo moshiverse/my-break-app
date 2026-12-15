@@ -297,11 +297,25 @@ export default function App() {
     patchSlot(slotId, { name: currentUser.name, status: "CLAIMED" });
   }
 
+  // Only the person who owns a slot can punch it (moderators included)
+  function isOwnSlot(slotId) {
+    const target = slots.find((s) => s.id === slotId);
+    return Boolean(target && target.name && target.name === currentUser.name);
+  }
+
   function punchIn(slotId) {
+    if (!isOwnSlot(slotId)) {
+      setBannerError("You can only punch in on your own break or lunch.");
+      return;
+    }
     patchSlot(slotId, { status: "ACTIVE", start_time: Date.now() });
   }
 
   function punchOut(slotId) {
+    if (!isOwnSlot(slotId)) {
+      setBannerError("You can only punch out on your own break or lunch.");
+      return;
+    }
     patchSlot(slotId, { status: "DONE", start_time: null });
   }
 

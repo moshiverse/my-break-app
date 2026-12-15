@@ -18,11 +18,30 @@ export default function ModeratorPanel({
   totalSlots,
 }) {
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const countNum = Math.max(1, Number(slotCount) || 1);
 
   useEffect(() => {
-    if (totalSlots === 0) setConfirmWipe(false);
+    if (totalSlots === 0) {
+      setConfirmWipe(false);
+      setConfirmReset(false);
+    }
   }, [totalSlots]);
+
+  function startReset() {
+    setConfirmWipe(false); // only one confirmation open at a time
+    setConfirmReset(true);
+  }
+
+  function startWipe() {
+    setConfirmReset(false);
+    setConfirmWipe(true);
+  }
+
+  function handleConfirmReset() {
+    setConfirmReset(false);
+    onResetAllSlots();
+  }
 
   function handleConfirmWipe() {
     setConfirmWipe(false);
@@ -103,26 +122,43 @@ export default function ModeratorPanel({
       </form>
 
       <div className="mod-bulk">
-        <button
-          type="button"
-          onClick={() => {
-            setConfirmWipe(false);
-            onResetAllSlots();
-          }}
-          disabled={totalSlots === 0}
-          className="action-btn action-btn--subtle action-btn--sm"
-        >
-          Reset to Open
-        </button>
+        {!confirmReset ? (
+          <button
+            type="button"
+            onClick={startReset}
+            disabled={totalSlots === 0}
+            className="action-btn action-btn--subtle action-btn--sm"
+          >
+            Reset to Open
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={handleConfirmReset}
+              className="action-btn action-btn--amber action-btn--sm"
+              title="Clears every name and status. The times stay."
+            >
+              Confirm Reset ({totalSlots})
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmReset(false)}
+              className="action-btn action-btn--subtle action-btn--sm"
+            >
+              Cancel
+            </button>
+          </>
+        )}
 
         {!confirmWipe ? (
           <button
             type="button"
-            onClick={() => setConfirmWipe(true)}
+            onClick={startWipe}
             disabled={totalSlots === 0}
             className="action-btn action-btn--rose action-btn--sm"
           >
-            Wipe Out All Slots
+            Delete All Slots
           </button>
         ) : (
           <>
@@ -130,8 +166,9 @@ export default function ModeratorPanel({
               type="button"
               onClick={handleConfirmWipe}
               className="action-btn action-btn--rose action-btn--sm"
+              title="Permanently deletes every slot."
             >
-              Confirm Wipe ({totalSlots})
+              Confirm Delete ({totalSlots})
             </button>
             <button
               type="button"
