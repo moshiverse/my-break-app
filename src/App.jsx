@@ -14,6 +14,7 @@ import "./index.css";
 
 const GROUPS = ["1st Break", "Lunch", "2nd Break"];
 const THEME_STORAGE_KEY = "e1cx-theme-mode";
+const SESSION_STORAGE_KEY = "e1cx-session-user";
 
 function resolveTheme(mode) {
   if (mode === "light" || mode === "dark") return mode;
@@ -23,6 +24,17 @@ function resolveTheme(mode) {
       : "light";
   }
   return "light";
+}
+
+function loadSavedUser() {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.employeeId ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export default function App() {
@@ -58,7 +70,8 @@ export default function App() {
     supabase ? "Loading roster..." : "Missing Supabase env keys"
   );
   const [loginInput, setLoginInput] = useState("");
-  const [currentUser, setCurrentUser] = useState(null);
+  // Restored from localStorage so a refresh keeps the user signed in
+  const [currentUser, setCurrentUser] = useState(loadSavedUser);
   const [loginError, setLoginError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -75,6 +88,19 @@ export default function App() {
   const [mins, setMins] = useState(10);
   const [slotCount, setSlotCount] = useState(1);
   const [intervalMins, setIntervalMins] = useState(10);
+
+  // Save / clear the session whenever the user changes
+  useEffect(() => {
+    try {
+      if (currentUser) {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [currentUser]);
 
   async function fetchSupabaseRoster() {
     if (!supabase) return [];
@@ -99,8 +125,25 @@ export default function App() {
     return mapped;
   }
 
+  // Load the roster, then re-check the saved user against it
+  // (picks up role/name changes, and signs out anyone removed from the roster)
   useEffect(() => {
-    fetchSupabaseRoster();
+    let active = true;
+
+    (async () => {
+      const list = await fetchSupabaseRoster();
+      if (!active || !supabase || list === null) return;
+
+      setCurrentUser((prev) => {
+        if (!prev) return prev;
+        const fresh = list.find((emp) => emp.employeeId === prev.employeeId);
+        return fresh || null;
+      });
+    })();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -364,6 +407,12 @@ export default function App() {
 
   const isAdmin = currentUser.role === "admin";
   const activeCount = slots.filter((s) => s.status === "ACTIVE").length;
+  const overCount = slots.filter((s) => {
+    if (s.status !== "ACTIVE") return false;
+    const start = Number(s.startTime);
+    const total = Number(s.mins) * 60000;
+    return start && total && now - start >= total;
+  }).length;
 
   return (
     <div className="app-shell">
@@ -399,6 +448,9 @@ export default function App() {
                   <span>•</span>
                   <span className="active-count">{activeCount} active</span>
                 </>
+              )}
+              {overCount > 0 && (
+                <span className="over-count">{overCount} overbreak</span>
               )}
             </div>
           </div>

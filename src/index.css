@@ -1168,3 +1168,84 @@ html {
     margin: 0 auto;
   }
 }
+
+/* ===========================================================
+   OVERBREAK (red + running overtime timer)
+   =========================================================== */
+:root,
+:root[data-theme="light"] {
+  --over-bg: #fee2e2;
+  --over-fg: #991b1b;
+  --over-bd: #fca5a5;
+}
+
+:root[data-theme="dark"] {
+  --over-bg: #4a1620;
+  --over-fg: #fecaca;
+  --over-bd: #9f2a3d;
+}
+
+.slot-tile--over {
+  border-color: var(--over-bd);
+  background: color-mix(in srgb, #ef4444 13%, var(--tile));
+  animation: overGlow 2s ease-in-out infinite;
+}
+
+.slot-tile[data-status="ACTIVE"].slot-tile--over { --bar: #ef4444; }
+
+@keyframes overGlow {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, #ef4444 28%, transparent); }
+}
+
+.tone-over {
+  background: var(--over-bg);
+  color: var(--over-fg);
+  border-color: var(--over-bd);
+  font-size: 1rem;
+}
+
+.tone-over::before { animation: blink 0.9s ease-in-out infinite; }
+
+.slot-progress.is-over { background: color-mix(in srgb, #ef4444 22%, transparent); }
+.slot-progress.is-over .slot-progress-fill { background: linear-gradient(90deg, #f97316, #ef4444); }
+
+.over-count {
+  color: var(--over-fg);
+  background: var(--over-bg);
+  border: 1px solid var(--over-bd);
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+/* ===========================================================
+   LOGIN SCREEN — mobile theme switcher fix (phones only)
+   Keep at the very bottom of the file.
+   =========================================================== */
+@media (max-width: 720px) {
+  .login-corner-bar {
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .corner-brand-logo {
+    height: 110px;
+    margin: 0 auto;
+  }
+
+  .login-corner-bar .theme-switcher {
+    width: 100%;
+    max-width: 420px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .login-corner-bar .theme-btn {
+    padding: 12px 0;
+    font-size: 1rem;
+    text-align: center;
+  }
+}

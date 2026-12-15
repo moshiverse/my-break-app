@@ -27,6 +27,23 @@ function progressPct(slot, now) {
   return Math.max(0, ((now - start) / total) * 100);
 }
 
+// Milliseconds past the allowed time, or null if still within time
+function getOverMs(slot, now) {
+  if (slot.status !== "ACTIVE") return null;
+  const start = Number(slot.startTime);
+  const total = Number(slot.mins) * 60000;
+  if (!start || !total) return null;
+  const over = now - start - total;
+  return over >= 0 ? over : null;
+}
+
+function formatOvertime(ms) {
+  const totalSec = Math.floor(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `+${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 export default function BreakGrid({
   groups,
   groupedSlots,
@@ -82,6 +99,8 @@ export default function BreakGrid({
                   const isMine = slot.name === currentUser.name;
                   const meta = STATUS_CONFIG[slot.status] || STATUS_CONFIG.OPEN;
                   const pct = slot.status === "ACTIVE" ? progressPct(slot, now) : 0;
+                  const overMs = getOverMs(slot, now);
+                  const isOver = overMs !== null;
 
                   return (
                     <article
@@ -91,6 +110,7 @@ export default function BreakGrid({
                         "slot-tile",
                         isMine ? "slot-tile--mine" : "",
                         slot.status === "ACTIVE" ? "slot-tile--active" : "",
+                        isOver ? "slot-tile--over" : "",
                         slot.status === "DONE" ? "slot-tile--done" : "",
                       ]
                         .filter(Boolean)
@@ -116,8 +136,14 @@ export default function BreakGrid({
                           <span className="slot-mins-val">{slot.mins}m</span>
                         </div>
 
-                        <span className={`status-badge ${meta.tone}`}>
-                          {slot.status === "ACTIVE"
+                        <span
+                          className={`status-badge ${
+                            isOver ? "tone-over" : meta.tone
+                          }`}
+                        >
+                          {isOver
+                            ? `${formatOvertime(overMs)} OVER`
+                            : slot.status === "ACTIVE"
                             ? formatCountdown(slot, now)
                             : meta.label}
                         </span>
@@ -125,7 +151,7 @@ export default function BreakGrid({
 
                       {slot.status === "ACTIVE" && (
                         <div
-                          className={`slot-progress ${pct >= 100 ? "is-over" : ""}`}
+                          className={`slot-progress ${isOver ? "is-over" : ""}`}
                           role="progressbar"
                           aria-valuemin={0}
                           aria-valuemax={100}
