@@ -21,7 +21,7 @@ export default function LoginScreen({
         />
 
         <div className="theme-switcher" role="group" aria-label="Theme mode">
-          {["system", "light", "dark"].map((mode) => (
+          {["light", "dark", "system"].map((mode) => (
             <button
               key={mode}
               type="button"

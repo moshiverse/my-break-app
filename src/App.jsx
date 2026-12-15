@@ -377,8 +377,8 @@ export default function App() {
           <div className="header-v-rule" />
           <div className="header-titles">
             <div className="header-title-line">
-              <h1>Break &amp; Lunch Tracker</h1>
-              <span className="e1-pill">Empire One CX</span>
+              <h1>Break &amp; Lunch</h1>
+              <span className="e1-pill">Gemporia</span>
               <span className="sync-chip">
                 <i className="sync-dot" />
                 {syncStatus}
@@ -406,7 +406,7 @@ export default function App() {
 
         <div className="header-actions">
           <div className="theme-switcher" role="group" aria-label="Theme mode">
-            {["system", "light", "dark"].map((mode) => (
+            {["light", "dark", "system"].map((mode) => (
               <button
                 key={mode}
                 type="button"
