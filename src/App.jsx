@@ -6,57 +6,12 @@ const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase =
   supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-const DEFAULT_ROSTER = [
-  { employeeId: "26100518", name: "Laborada, John Joseph", gmail: "", role: "admin" },
-  { employeeId: "26100523", name: "Muit, Deniza", gmail: "", role: "member" },
-  { employeeId: "26100524", name: "Alesna, Jovelyn Niña", gmail: "", role: "member" },
-  { employeeId: "26100521", name: "Segarino, Camille Shane", gmail: "", role: "member" },
-  { employeeId: "26100526", name: "Taboco, Crisanta", gmail: "", role: "member" },
-  { employeeId: "26100511", name: "Estrada, Desehrie", gmail: "", role: "member" },
-  { employeeId: "26100516", name: "Serbano, Jade", gmail: "", role: "member" },
-  { employeeId: "26100510", name: "Resurrecion, Rochelle Mae", gmail: "", role: "member" },
-  { employeeId: "26100512", name: "Lunday, Bliss Mikaela", gmail: "", role: "member" },
-  { employeeId: "26100522", name: "Renejane, Juliana", gmail: "", role: "member" },
-  { employeeId: "26090148", name: "Pacanza, Juvy Mae", gmail: "", role: "member" },
-  { employeeId: "26100513", name: "Artajo, Abegail", gmail: "", role: "member" },
-  { employeeId: "26090142", name: "Beraño, Jeffrey", gmail: "", role: "member" },
-  { employeeId: "26100514", name: "Trina, Castillo", gmail: "", role: "member" },
-  { employeeId: "26112301", name: "Villaraso Sheilou Rose", gmail: "", role: "member" },
-  { employeeId: "26112302", name: "Lapinoria Jan Trisha", gmail: "", role: "member" },
-  { employeeId: "26112303", name: "Villahermosa Hazel Marie", gmail: "", role: "member" },
-];
-
 function cleanCell(val) {
   return (val || "")
     .replace(/^\uFEFF/, "")
     .replace(/\u00A0/g, " ")
     .replace(/^"+|"+$/g, "")
     .trim();
-}
-
-function parseCSVRow(row) {
-  const cells = [];
-  let current = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < row.length; i++) {
-    const char = row[i];
-    if (char === '"') {
-      if (inQuotes && row[i + 1] === '"') {
-        current += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (char === "," && !inQuotes) {
-      cells.push(cleanCell(current));
-      current = "";
-    } else {
-      current += char;
-    }
-  }
-  cells.push(cleanCell(current));
-  return cells;
 }
 
 function normalizeSlot(row) {
@@ -72,11 +27,14 @@ function normalizeSlot(row) {
 }
 
 export default function App() {
-  const [roster, setRoster] = useState(DEFAULT_ROSTER);
-  const [rosterSource, setRosterSource] = useState("Built-in default roster");
+  const [roster, setRoster] = useState([]);
+  const [rosterSource, setRosterSource] = useState(
+    supabase ? "Loading roster from Supabase..." : "Missing Supabase env keys"
+  );
   const [loginInput, setLoginInput] = useState("");
   const [currentUser, setCurrentUser] = useState(null);
   const [loginError, setLoginError] = useState("");
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const [slots, setSlots] = useState([]);
   const [syncStatus, setSyncStatus] = useState(
@@ -89,51 +47,33 @@ export default function App() {
   const [time, setTime] = useState("2:00");
   const [mins, setMins] = useState(10);
 
-  const GOOGLE_SHEET_CSV_URL = "";
+  async function fetchSupabaseRoster() {
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from("employees")
+      .select("employee_id, name, gmail, role");
 
-  // Load employee roster from Google Sheet if configured
-  useEffect(() => {
-    if (!GOOGLE_SHEET_CSV_URL.trim()) {
-      setRosterSource(`Built-in default roster (${DEFAULT_ROSTER.length} users)`);
-      return;
+    if (error) {
+      console.error("Error loading employees:", error);
+      setRosterSource(`Supabase roster error: ${error.message}`);
+      return null;
     }
 
-    setRosterSource("Loading from Google Sheet...");
-    fetch(GOOGLE_SHEET_CSV_URL.trim())
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.text();
-      })
-      .then((csvText) => {
-        const lines = csvText
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean);
+    const mapped = (data || []).map((row) => ({
+      employeeId: cleanCell(row.employee_id),
+      name: cleanCell(row.name),
+      gmail: cleanCell(row.gmail).toLowerCase(),
+      role: (cleanCell(row.role) || "member").toLowerCase(),
+    }));
 
-        if (lines.length <= 1) throw new Error("Sheet has no data rows");
+    setRoster(mapped);
+    setRosterSource(`Supabase (${mapped.length} employees loaded)`);
+    return mapped;
+  }
 
-        const parsed = lines
-          .slice(1)
-          .map((row) => {
-            const [employeeId, name, gmail, role] = parseCSVRow(row);
-            return {
-              employeeId,
-              name,
-              gmail: gmail.toLowerCase(),
-              role: (role || "member").toLowerCase(),
-            };
-          })
-          .filter((emp) => emp.employeeId);
-
-        if (parsed.length > 0) {
-          setRoster(parsed);
-          setRosterSource(`Google Sheet (${parsed.length} users loaded)`);
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to load Google Sheet roster:", err);
-        setRosterSource("Sheet load failed — using default roster");
-      });
+  // Load employee roster from Supabase on initial load
+  useEffect(() => {
+    fetchSupabaseRoster();
   }, []);
 
   // Fetch initial break_slots and subscribe to real-time updates
@@ -202,21 +142,30 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  function handleLogin(e) {
+  async function handleLogin(e) {
     e.preventDefault();
     const query = cleanCell(loginInput).toLowerCase();
     if (!query) return;
 
-    const found = roster.find(
+    setIsLoggingIn(true);
+    setLoginError("");
+
+    const freshRoster = await fetchSupabaseRoster();
+    const listToSearch = freshRoster !== null ? freshRoster : roster;
+
+    const found = listToSearch.find(
       (emp) =>
-        cleanCell(emp.employeeId).toLowerCase() === query ||
-        (emp.gmail && cleanCell(emp.gmail).toLowerCase() === query)
+        emp.employeeId.toLowerCase() === query ||
+        (emp.gmail && emp.gmail === query)
     );
 
+    setIsLoggingIn(false);
+
     if (!found) {
-      setLoginError(`"${query}" was not found. Check the ID or verify your Google Sheet.`);
+      setLoginError(`"${query}" was not found in Supabase employees.`);
       return;
     }
+
     setCurrentUser(found);
     setLoginError("");
   }
@@ -336,14 +285,14 @@ export default function App() {
         <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <input
             type="text"
-            placeholder="e.g. 26100523"
+            placeholder="e.g. 26100518"
             value={loginInput}
             onChange={(e) => setLoginInput(e.target.value)}
             style={{ padding: 10, fontSize: 14 }}
           />
           {loginError && <span style={{ color: "red", fontSize: 13 }}>{loginError}</span>}
-          <button type="submit" style={{ padding: 10, fontWeight: "bold", cursor: "pointer" }}>
-            Enter Board
+          <button type="submit" disabled={isLoggingIn} style={{ padding: 10, fontWeight: "bold", cursor: "pointer" }}>
+            {isLoggingIn ? "Checking..." : "Enter Board"}
           </button>
         </form>
         <div style={{ marginTop: 14, fontSize: 12, color: "#666" }}>
