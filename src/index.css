@@ -1,3 +1,9 @@
+/* ===========================================================
+   E1CX Break & Lunch Tracker — v3
+   Violet accent, Asura-style soft purple-charcoal dark mode,
+   blended logo, polished hovers. Drop-in for src/index.css
+   =========================================================== */
+
 @import url("https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
 
 :root,
@@ -181,11 +187,9 @@ button, input, select { font-family: inherit; }
 
 .login-center {
   flex: 1;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding-top: clamp(32px, 8vh, 88px);
-  padding-bottom: 32px;
+  display: grid;
+  place-items: center;
+  padding: 24px 0;
 }
 
 .login-card-clean {
@@ -927,4 +931,139 @@ button, input, select { font-family: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
+}
+
+/* ===========================================================
+   MOBILE RESPONSIVE — main page (login untouched)
+   Keep this block at the very bottom of the file.
+   =========================================================== */
+
+/* Tablets and below: tighter spacing */
+@media (max-width: 900px) {
+  .app-main { padding-left: 20px; padding-right: 20px; }
+}
+
+/* Phones and small tablets */
+@media (max-width: 720px) {
+  /* Header: stack it and stop it from sticking (it is too tall on phones) */
+  .app-header {
+    position: static;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 14px 16px;
+  }
+
+  .header-brand-block {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .header-v-rule { display: none; }
+  .header-logo-img { height: 64px; max-width: 220px; }
+  .app-header h1 { font-size: 1.4rem; }
+  .header-title-line { gap: 8px; }
+  .header-subline { font-size: 0.95rem; row-gap: 6px; }
+
+  /* Header buttons: theme switcher on its own row, buttons side by side */
+  .header-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .header-actions .theme-switcher {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .theme-btn { text-align: center; padding: 10px 0; }
+
+  .header-actions .action-btn { width: 100%; min-height: 46px; }
+
+  /* Only one button (non-admin): let it span the full row */
+  .header-actions > .action-btn:only-of-type { grid-column: 1 / -1; }
+
+  /* Page padding (+ room for the iPhone home bar) */
+  .app-main {
+    padding: 18px 14px calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Summary cards */
+  .stats-strip { gap: 10px; margin-bottom: 18px; }
+  .stat-card { padding: 14px; gap: 12px; border-radius: 16px; }
+  .stat-icon { width: 42px; height: 42px; font-size: 1.25rem; border-radius: 13px; }
+  .stat-num { font-size: 1.8rem; }
+  .stat-label { font-size: 0.85rem; }
+
+  /* Columns and tiles */
+  .board-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .board-col { padding: 14px; border-radius: 20px; }
+  .col-icon { width: 42px; height: 42px; font-size: 1.25rem; border-radius: 13px; }
+  .board-col-header h2 { font-size: 1.3rem; }
+
+  .slot-tile { padding: 14px 14px 14px 20px; }
+  .slot-time-val { font-size: 1.6rem; }
+  .slot-clock .field { width: 100px !important; }
+
+  /* Name on top, full-width buttons underneath (easy to tap) */
+  .slot-tile-bottom {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .slot-controls { width: 100%; }
+  .slot-controls .action-btn { flex: 1; min-height: 46px; }
+
+  /* Moderator panel */
+  .mod-bar { padding: 14px; gap: 14px; }
+
+  .mod-generator {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .mod-generator > select,
+  .mod-generator > .action-btn { grid-column: 1 / -1; width: 100%; }
+
+  .mod-field { display: flex; flex-wrap: nowrap; }
+
+  .mod-field input {
+    flex: 1;
+    min-width: 0;
+    width: auto !important;
+  }
+
+  .mod-bulk {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .mod-bulk .action-btn { width: 100%; min-height: 46px; }
+
+  .banner-alert { font-size: 0.95rem; padding: 12px 14px; }
+  .empty-canvas { padding: 44px 18px; }
+}
+
+/* Small phones: moderator fields in a single column */
+@media (max-width: 480px) {
+  .mod-generator { grid-template-columns: 1fr; }
+  .mod-bulk { grid-template-columns: 1fr; }
+  .stat-num { font-size: 1.6rem; }
+}
+
+/* Touch screens have no hover, so skip the lift effects */
+@media (hover: none) {
+  .slot-tile:hover,
+  .stat-card:hover,
+  .action-btn:hover:not(:disabled) { transform: none; }
 }
